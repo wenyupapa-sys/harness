@@ -3,6 +3,15 @@
 # Always exits 0 (informational).
 set -euo pipefail
 
+# Parse flags
+RUBRIC=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --rubric) RUBRIC=1; shift ;;
+    *) echo "harness-status: unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+
 SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
 SESSION_DIR=""
 if [[ -n "${HARNESS_SESSION_ID:-}" ]]; then
@@ -72,3 +81,33 @@ externalized.md: last modified $(fmt_mtime "$EXTERNALIZED")
 policy.md: last modified $(fmt_mtime "$POLICY")
 drift: $DRIFT
 EOF
+
+# v1.1: --rubric flag — auto-computed objective dimensions
+if [[ "$RUBRIC" -eq 1 ]]; then
+  # Verification rigor = PASS / (PASS+FAIL) × 100
+  RIGOR_LINE="verification rigor: (no data)"
+  if [[ -s "$VERIFICATIONS" ]]; then
+    PASS_COUNT=$(grep -c '^## \[PASS\]' "$VERIFICATIONS" 2>/dev/null || echo 0)
+    TOTAL_COUNT=$(grep -c '^## \[' "$VERIFICATIONS" 2>/dev/null || echo 0)
+    if [[ "$TOTAL_COUNT" -gt 0 ]]; then
+      RIGOR_PCT=$((PASS_COUNT * 100 / TOTAL_COUNT))
+      RIGOR_LINE="verification rigor: ${RIGOR_PCT}% (${PASS_COUNT}/${TOTAL_COUNT})"
+    fi
+  fi
+
+  # Reliability = (milestones - blockers) / milestones × 100
+  RELIAB_LINE="reliability:        (no data)"
+  if [[ "$MILESTONES" -gt 0 ]]; then
+    BLOCKERS=$(grep -c '"summary":"BLOCKER:' "$TIMELINE" 2>/dev/null || echo 0)
+    SUCCESSFUL=$((MILESTONES - BLOCKERS))
+    RELIAB_PCT=$((SUCCESSFUL * 100 / MILESTONES))
+    RELIAB_LINE="reliability:        ${RELIAB_PCT}% (${SUCCESSFUL}/${MILESTONES})"
+  fi
+
+  cat <<RUBRIC
+
+rubric (auto-computed):
+  $RIGOR_LINE
+  $RELIAB_LINE
+RUBRIC
+fi

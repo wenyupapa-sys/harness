@@ -77,3 +77,36 @@ teardown() { teardown_harness_tmp; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"no session"* ]]
 }
+
+@test "rubric: PASS=2 FAIL=1 milestones=5 blockers=1 → 66% / 80%" {
+  harness-checkpoint "M1"
+  harness-checkpoint "M2"
+  harness-checkpoint "M3"
+  harness-checkpoint "BLOCKER: stuck on something"
+  harness-checkpoint "M5"
+  harness-verify "v1" "true" >/dev/null
+  harness-verify "v2" "true" >/dev/null
+  harness-verify "v3" "false" >/dev/null 2>&1 || true
+
+  run harness-status --rubric
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"verification rigor: 66% (2/3)"* ]]
+  [[ "$output" == *"reliability:        80% (4/5)"* ]]
+}
+
+@test "rubric: 0 verifications + 0 milestones → (no data) for both" {
+  run harness-status --rubric
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"verification rigor: (no data)"* ]]
+  [[ "$output" == *"reliability:        (no data)"* ]]
+}
+
+@test "regression: no --rubric flag → output has no rubric block" {
+  harness-checkpoint "M1"
+  harness-verify "v1" "true" >/dev/null
+
+  run harness-status
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rubric"* ]]
+  [[ "$output" != *"verification rigor"* ]]
+}
