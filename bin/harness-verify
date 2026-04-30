@@ -1,3 +1,78 @@
 #!/usr/bin/env bash
-# stub — implemented in Task harness-verify
-exit 1
+# harness-verify — run an evidence command, log the outcome, exit with cmd's code.
+# Usage: harness-verify <claim> <evidence-cmd>
+# Exit:
+#   passthrough of evidence-cmd's own exit code on success/failure
+#   65   args invalid (this script's own EX_DATAERR)
+#   124  evidence-cmd timed out
+#   127  evidence-cmd not found
+#   1    session dir / IO failure
+set -uo pipefail   # NOT -e — we MUST capture cmd's non-zero exits.
+
+# 1. Arg validation (spec §5.4: validate FIRST, before running cmd)
+if [[ $# -ne 2 ]]; then
+  echo "usage: harness-verify <claim> <evidence-cmd>" >&2
+  exit 65
+fi
+
+CLAIM="$1"
+CMD="$2"
+TIMEOUT_S="${HARNESS_VERIFY_TIMEOUT:-30}"
+
+# 2. Locate session dir
+SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
+SESSION_DIR=""
+if [[ -n "${HARNESS_SESSION_ID:-}" ]]; then
+  SESSION_DIR="$SESSION_ROOT/$HARNESS_SESSION_ID"
+else
+  if [[ -d "$SESSION_ROOT" ]]; then
+    SESSION_DIR=$(find "$SESSION_ROOT" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+      | xargs -0 ls -1dt 2>/dev/null | head -1 | sed 's:/*$::')
+  fi
+  [[ -n "$SESSION_DIR" ]] && echo "harness-verify: session env lost, using $(basename "$SESSION_DIR")" >&2
+fi
+
+if [[ -z "$SESSION_DIR" || ! -d "$SESSION_DIR" ]]; then
+  echo "harness-verify: no session dir" >&2
+  exit 1
+fi
+
+# 3. Pick a timeout binary (macOS may use gtimeout)
+if command -v timeout >/dev/null 2>&1; then
+  TO=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+  TO=gtimeout
+else
+  echo "harness-verify: no timeout binary found (brew install coreutils)" >&2
+  exit 1
+fi
+
+# 4. Run cmd, capture all output + exit
+TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+TMP=$(mktemp)
+"$TO" "${TIMEOUT_S}s" bash -c "$CMD" >"$TMP" 2>&1
+EXIT=$?
+
+OUTPUT=$(head -c 500 "$TMP")
+rm -f "$TMP"
+
+if [[ $EXIT -eq 0 ]]; then
+  STATUS="PASS"
+else
+  STATUS="FAIL"
+fi
+
+# 5. Append the markdown section
+{
+  printf '\n## [%s] %s\n' "$STATUS" "$CLAIM"
+  printf -- '- ts: %s\n' "$TS"
+  printf -- "- cmd: \`%s\`\n" "$CMD"
+  printf -- '- exit: %s\n' "$EXIT"
+  printf -- '- stdout (first 500 chars):\n\n'
+  printf '  ```\n'
+  # Indent every output line with 2 spaces so it stays inside the fenced block
+  printf '%s' "$OUTPUT" | sed 's/^/  /'
+  printf '\n  ```\n'
+} >>"$SESSION_DIR/verifications.md"
+
+exit "$EXIT"
