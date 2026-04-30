@@ -30,6 +30,20 @@
 git clone https://github.com/wenyupapa-sys/harness ~/.claude/skills/harness
 ```
 
+**v1.1 sibling skill setup**: `harness-restore` ships as a sibling skill outside `harness/`. After cloning, link it:
+
+```bash
+ln -s ~/.claude/skills/harness/sibling-skills/harness-restore ~/.claude/skills/harness-restore
+```
+
+或者直接 cp（如果不想要 symlink）：
+
+```bash
+cp -R ~/.claude/skills/harness/sibling-skills/harness-restore ~/.claude/skills/harness-restore
+```
+
+This makes `/harness-restore` available as a Claude Code slash command.
+
 依赖：`bash 3.2+`、[`bats-core`](https://github.com/bats-core/bats-core)（仅测试需要）、[`shellcheck`](https://www.shellcheck.net/)（仅开发需要）、`timeout`（GNU coreutils；macOS `brew install coreutils` 后用 `gtimeout` 自动 fallback）。
 
 ### 使用
@@ -105,12 +119,20 @@ Claude 会问 4 个 Constitution 问题（每个都有默认，按 Enter 5 秒�
 - 静默 `/compact` via `harness-compact-prep`
 - 真实生产会话作为 ship evidence
 
-### 🟡 v1.1（计划）
+### ✅ v1.1.0（2026-04-30 ship）
 
-- [ ] `evaluator-rubric.md` —— 会话结束时 6 维质量打分（correctness / verification rigor / scope discipline / reliability / maintainability / handoff readiness）
-- [ ] `harness-restore <session-id>` —— 跨会话续跑（读旧 session 的 externalized.md 重启 Constitution）
-- [ ] LLM-judge eval —— 验证"开 `/harness` 的会话"vs."不开"的质量差异
-- [ ] BW01 bats LINT 清理（`run -127 cmd` 现代写法）
+- `/harness-restore <old-id>` —— 跨会话 fork（新 session-id，引用旧的 Constitution + 旧的 last state 当 starter pack）
+- `harness-status --rubric` —— 自动算 2 维客观分（verification rigor / reliability），无主观打分
+- 真实生产会话作为 ship evidence（fork 自 54915-1777521757 BIRD 会话）
+- 新增 sibling skill 目录 `~/.claude/skills/harness-restore/`
+- 49/49 bats（v1.0.1 40 + restore 6 + rubric 3）
+
+### 🟡 v1.2（计划）
+
+- [ ] LLM-judge eval（v1.1-B was cut；恢复并完善）
+- [ ] git branch mismatch warning（gstack 同款；harness-restore 检测到旧 session 的 branch ≠ 当前时提醒）
+- [ ] `harness-status --rubric --json` 输出（供工具消费）
+- [ ] 多跳 fork 链（A→B→C 跟踪 `restored-from-restored-from-...`）—— 仅在 dogfood 反馈需要时做
 
 ### 🔵 v2.0（计划）
 
