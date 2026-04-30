@@ -1,3 +1,87 @@
 #!/usr/bin/env bash
-# stub — implemented in Task harness-compact-prep
-exit 1
+# harness-compact-prep — flush key state to externalized.md before /compact.
+# Stdout: path to externalized.md
+# Exit:   0 success / 1 IO failure
+set -euo pipefail
+
+SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
+SESSION_DIR=""
+if [[ -n "${HARNESS_SESSION_ID:-}" ]]; then
+  SESSION_DIR="$SESSION_ROOT/$HARNESS_SESSION_ID"
+else
+  if [[ -d "$SESSION_ROOT" ]]; then
+    SESSION_DIR=$(find "$SESSION_ROOT" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+      | xargs -0 ls -1dt 2>/dev/null | head -1 | sed 's:/*$::')
+  fi
+fi
+
+if [[ -z "$SESSION_DIR" || ! -d "$SESSION_DIR" ]]; then
+  echo "harness-compact-prep: no session dir" >&2
+  exit 1
+fi
+
+POLICY="$SESSION_DIR/policy.md"
+TIMELINE="$SESSION_DIR/timeline.jsonl"
+VERIFICATIONS="$SESSION_DIR/verifications.md"
+OUT="$SESSION_DIR/externalized.md"
+SESSION_ID=$(basename "$SESSION_DIR")
+TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+{
+  printf '# Harness Session Recovery\n'
+  printf 'session-id: %s\n' "$SESSION_ID"
+  printf 'generated-at: %s\n\n' "$TS"
+
+  printf '## Constitution (read this first)\n\n'
+  if [[ -s "$POLICY" ]]; then
+    cat "$POLICY"
+  else
+    printf '_(no policy.md content)_\n'
+  fi
+  printf '\n'
+
+  printf '## Recent milestones\n\n'
+  if [[ -s "$TIMELINE" ]]; then
+    tail -n 20 "$TIMELINE" | while IFS= read -r line; do
+      ts=$(printf '%s' "$line" | sed -n 's/.*"ts":"\([^"]*\)".*/\1/p')
+      summary=$(printf '%s' "$line" | sed -n 's/.*"summary":"\([^"]*\)".*/\1/p')
+      [[ -n "$ts" && -n "$summary" ]] && printf -- '- %s %s\n' "$ts" "$summary"
+    done
+  else
+    printf '_(no milestones yet)_\n'
+  fi
+  printf '\n'
+
+  printf '## Recent verifications\n\n'
+  if [[ -s "$VERIFICATIONS" ]]; then
+    # Take last 3 sections (each section starts with `## [`)
+    awk '
+      /^## \[/ { n++; idx[n] = NR }
+      { lines[NR] = $0; total = NR }
+      END {
+        start_section = (n > 3 ? n - 2 : 1)
+        start_line = idx[start_section]
+        for (i = start_line; i <= total; i++) print lines[i]
+      }
+    ' "$VERIFICATIONS"
+  else
+    printf '_(no verifications yet)_\n'
+  fi
+  printf '\n'
+
+  printf '## Open TODOs\n\n'
+  if [[ -s "$TIMELINE" ]] && grep -q 'TODO' "$TIMELINE"; then
+    grep -o '"summary":"[^"]*TODO[^"]*"' "$TIMELINE" \
+      | sed 's/^"summary":"/- /; s/"$//'
+  else
+    printf '_(none detected)_\n'
+  fi
+  printf '\n'
+
+  printf '## Resume protocol\n'
+  printf '1. Read this entire file before any further tool call.\n'
+  printf '2. Confirm current goal still matches user intent (ask if unsure).\n'
+  printf '3. Continue from "Open TODOs" above.\n'
+} >"$OUT"
+
+echo "$OUT"
