@@ -1,3 +1,66 @@
 #!/usr/bin/env bash
-# stub — implemented in Task harness-checkpoint
-exit 1
+# harness-checkpoint — append one milestone JSONL line to timeline.jsonl
+# Usage: harness-checkpoint <summary> [--token-est N] [--source claude|user|system]
+# Exit:  0 success / 1 session dir not found / 2 malformed args
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: harness-checkpoint <summary> [--token-est N] [--source claude|user|system]" >&2
+  exit 2
+fi
+
+SUMMARY="$1"; shift
+TOKEN_EST="null"
+SOURCE="claude"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --token-est)
+      shift
+      [[ $# -gt 0 ]] || { echo "harness-checkpoint: --token-est needs a value" >&2; exit 2; }
+      TOKEN_EST="$1"
+      ;;
+    --source)
+      shift
+      [[ $# -gt 0 ]] || { echo "harness-checkpoint: --source needs a value" >&2; exit 2; }
+      SOURCE="$1"
+      ;;
+    *)
+      echo "harness-checkpoint: unknown arg: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+case "$SOURCE" in
+  claude|user|system) ;;
+  *) echo "harness-checkpoint: --source must be claude|user|system" >&2; exit 2 ;;
+esac
+
+# Locate session dir
+SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
+SESSION_DIR=""
+if [[ -n "${HARNESS_SESSION_ID:-}" ]]; then
+  SESSION_DIR="$SESSION_ROOT/$HARNESS_SESSION_ID"
+else
+  # Fallback: most recently modified session dir
+  if [[ -d "$SESSION_ROOT" ]]; then
+    SESSION_DIR=$(find "$SESSION_ROOT" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+      | xargs -0 ls -1dt 2>/dev/null | head -1 | sed 's:/*$::')
+  fi
+  [[ -n "$SESSION_DIR" ]] && echo "harness-checkpoint: session env lost, using $(basename "$SESSION_DIR")" >&2
+fi
+
+if [[ -z "$SESSION_DIR" || ! -d "$SESSION_DIR" ]]; then
+  echo "harness-checkpoint: no session dir" >&2
+  exit 1
+fi
+
+TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# JSON-escape: backslash first, then double quote
+SAFE_SUMMARY=$(printf '%s' "$SUMMARY" | sed 's/\\/\\\\/g; s/"/\\"/g')
+
+printf '{"ts":"%s","summary":"%s","token_est":%s,"source":"%s"}\n' \
+  "$TS" "$SAFE_SUMMARY" "$TOKEN_EST" "$SOURCE" \
+  >>"$SESSION_DIR/timeline.jsonl"
