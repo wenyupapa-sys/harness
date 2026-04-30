@@ -87,8 +87,8 @@ if [[ "$RUBRIC" -eq 1 ]]; then
   # Verification rigor = PASS / (PASS+FAIL) × 100
   RIGOR_LINE="verification rigor: (no data)"
   if [[ -s "$VERIFICATIONS" ]]; then
-    PASS_COUNT=$(grep -c '^## \[PASS\]' "$VERIFICATIONS" 2>/dev/null || echo 0)
-    TOTAL_COUNT=$(grep -c '^## \[' "$VERIFICATIONS" 2>/dev/null || echo 0)
+    PASS_COUNT=$(grep -c '^## \[PASS\]' "$VERIFICATIONS" 2>/dev/null; true)
+    TOTAL_COUNT=$(grep -c '^## \[' "$VERIFICATIONS" 2>/dev/null; true)
     if [[ "$TOTAL_COUNT" -gt 0 ]]; then
       RIGOR_PCT=$((PASS_COUNT * 100 / TOTAL_COUNT))
       RIGOR_LINE="verification rigor: ${RIGOR_PCT}% (${PASS_COUNT}/${TOTAL_COUNT})"
@@ -98,7 +98,7 @@ if [[ "$RUBRIC" -eq 1 ]]; then
   # Reliability = (milestones - blockers) / milestones × 100
   RELIAB_LINE="reliability:        (no data)"
   if [[ "$MILESTONES" -gt 0 ]]; then
-    BLOCKERS=$(grep -c '"summary":"BLOCKER:' "$TIMELINE" 2>/dev/null || echo 0)
+    BLOCKERS=$(grep -c '"summary":"BLOCKER:' "$TIMELINE" 2>/dev/null; true)
     SUCCESSFUL=$((MILESTONES - BLOCKERS))
     RELIAB_PCT=$((SUCCESSFUL * 100 / MILESTONES))
     RELIAB_LINE="reliability:        ${RELIAB_PCT}% (${SUCCESSFUL}/${MILESTONES})"
