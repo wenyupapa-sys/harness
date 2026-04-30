@@ -1,0 +1,23 @@
+# Session Constitution
+session-id: {{SESSION_ID}}
+created-at: {{CREATED_AT}}
+
+## 1. Goal
+{{GOAL}}
+
+## 2. Context budget
+- Window threshold for silent compaction: {{BUDGET_PCT}}%
+- On compaction: flush externalized.md → invoke /compact → re-read externalized.md
+
+## 3. Verification standard
+For each milestone, evidence must be one of:
+{{VERIFICATION_RULES}}
+
+## 4. Escalation rules
+STOP and ask user when ANY of these fire (defaults below; user may override at Constitution time):
+{{ESCALATION_RULES}}
+
+## 5. Invariants
+- One feature in_progress at a time (no parallel half-done work)
+- No claim of completion without harness-verify success
+- This Constitution is read-only for the rest of the session
