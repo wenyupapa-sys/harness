@@ -1,3 +1,74 @@
 #!/usr/bin/env bash
-# stub — implemented in Task harness-status
-exit 1
+# harness-status — print health summary of the current (or latest) session.
+# Always exits 0 (informational).
+set -euo pipefail
+
+SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
+SESSION_DIR=""
+if [[ -n "${HARNESS_SESSION_ID:-}" ]]; then
+  SESSION_DIR="$SESSION_ROOT/$HARNESS_SESSION_ID"
+else
+  if [[ -d "$SESSION_ROOT" ]]; then
+    SESSION_DIR=$(find "$SESSION_ROOT" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
+      | xargs -0 ls -1dt 2>/dev/null | head -1 | sed 's:/*$::')
+  fi
+fi
+
+if [[ -z "$SESSION_DIR" || ! -d "$SESSION_DIR" ]]; then
+  echo "no session"
+  exit 0
+fi
+
+SESSION_ID=$(basename "$SESSION_DIR")
+POLICY="$SESSION_DIR/policy.md"
+TIMELINE="$SESSION_DIR/timeline.jsonl"
+VERIFICATIONS="$SESSION_DIR/verifications.md"
+EXTERNALIZED="$SESSION_DIR/externalized.md"
+START_FILE="$SESSION_DIR/.session-start"
+
+# Goal: first non-empty line under "## 1. Goal"
+GOAL=""
+if [[ -s "$POLICY" ]]; then
+  GOAL=$(awk '/^## 1\. Goal/{f=1; next} /^## /{f=0} f && NF{print; exit}' "$POLICY")
+fi
+[[ -z "$GOAL" ]] && GOAL="(unset)"
+
+# Counts
+MILESTONES=0
+[[ -f "$TIMELINE" ]] && MILESTONES=$(wc -l <"$TIMELINE" | tr -d ' ')
+
+PASS=0
+FAIL=0
+if [[ -f "$VERIFICATIONS" ]]; then
+  PASS=$(grep -c '^## \[PASS\]' "$VERIFICATIONS" || true)
+  FAIL=$(grep -c '^## \[FAIL\]' "$VERIFICATIONS" || true)
+fi
+
+# mtime helper (BSD stat on macOS, GNU stat on Linux)
+fmt_mtime() {
+  local f="$1"
+  if [[ ! -f "$f" || ! -s "$f" ]]; then echo "(empty)"; return; fi
+  if stat -f '%Sm' -t '%Y-%m-%dT%H:%M:%SZ' "$f" 2>/dev/null; then return; fi
+  date -u -r "$f" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null && return
+  stat -c '%y' "$f" | cut -d'.' -f1 | tr ' ' 'T'
+}
+
+# Drift: policy.md mtime > session-start + 2s grace
+DRIFT="no"
+if [[ -f "$START_FILE" && -f "$POLICY" ]]; then
+  POLICY_MTIME=$(stat -f '%m' "$POLICY" 2>/dev/null || stat -c '%Y' "$POLICY")
+  SESSION_START=$(cat "$START_FILE")
+  if [[ -n "$POLICY_MTIME" && -n "$SESSION_START" && "$POLICY_MTIME" -gt $((SESSION_START + 2)) ]]; then
+    DRIFT="yes"
+  fi
+fi
+
+cat <<EOF
+session: $SESSION_ID
+goal: $GOAL
+milestones: $MILESTONES
+verifications: $PASS pass / $FAIL fail
+externalized.md: last modified $(fmt_mtime "$EXTERNALIZED")
+policy.md: last modified $(fmt_mtime "$POLICY")
+drift: $DRIFT
+EOF
