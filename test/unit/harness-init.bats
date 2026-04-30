@@ -22,14 +22,10 @@ teardown() { teardown_harness_tmp; }
   done
 }
 
-@test "harness-init writes a .session-start marker" {
+@test "harness-init does NOT write .session-start (Constitution-lock writes it later)" {
   run harness-init
   [ "$status" -eq 0 ]
-  [ -f "$HARNESS_HOME/sessions/$output/.session-start" ]
-  # marker should be a unix timestamp
-  local val
-  val=$(cat "$HARNESS_HOME/sessions/$output/.session-start")
-  [[ "$val" =~ ^[0-9]+$ ]]
+  [ ! -f "$HARNESS_HOME/sessions/$output/.session-start" ]
 }
 
 @test "harness-init exits 1 when sessions dir is unwritable" {

@@ -22,7 +22,8 @@ for f in policy.md timeline.jsonl verifications.md externalized.md; do
   fi
 done
 
-# Stash session-start ts for drift detection by harness-status
-date +%s >"$SESSION_DIR/.session-start"
+# .session-start is written by SKILL.md AFTER the Constitution is locked
+# (i.e., after policy.md is fully written). This keeps drift detection
+# from firing during the natural delay between init and Constitution write.
 
 echo "$SESSION_ID"

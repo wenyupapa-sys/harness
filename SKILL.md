@@ -79,6 +79,14 @@ Substitutions:
   - B: above plus `- First verification failure`
   - C: user's free-form text, one bullet per line
 
+**Then lock the Constitution** by recording the timestamp:
+
+```bash
+date +%s > ~/.harness/sessions/$SESSION_ID/.session-start
+```
+
+This `.session-start` file is what `harness-status` uses to detect drift. Writing it AFTER `policy.md` ensures the natural delay between init and Constitution write doesn't get falsely flagged.
+
 After writing `policy.md`, print to the user:
 
 ```

@@ -15,6 +15,8 @@ Build the harness skill v1.
 ## 2. Context budget
 - 75%
 POLICY
+  # Simulate new contract: SKILL.md writes .session-start AFTER policy.md is written.
+  date +%s > "$HARNESS_HOME/sessions/$HARNESS_SESSION_ID/.session-start"
 }
 teardown() { teardown_harness_tmp; }
 
