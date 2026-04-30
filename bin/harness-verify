@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# stub — implemented in Task harness-verify
+exit 1
