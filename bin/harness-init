@@ -1,3 +1,28 @@
 #!/usr/bin/env bash
-# stub — implemented in Task harness-init
-exit 1
+# harness-init — create a fresh ~/.harness/sessions/<id>/ directory.
+# Stdout: <session-id>   (format: <PID>-<unix-ts>)
+# Exit:   0 success / 1 IO failure
+set -euo pipefail
+
+SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
+SESSION_ID="$$-$(date +%s)"
+SESSION_DIR="$SESSION_ROOT/$SESSION_ID"
+
+if ! mkdir -p "$SESSION_DIR" 2>/dev/null; then
+  echo "harness-init: cannot create $SESSION_DIR" >&2
+  exit 1
+fi
+
+# Create the 4 state files (empty)
+for f in policy.md timeline.jsonl verifications.md externalized.md; do
+  if ! : >"$SESSION_DIR/$f" 2>/dev/null; then
+    echo "harness-init: cannot create $SESSION_DIR/$f" >&2
+    rm -rf "$SESSION_DIR"
+    exit 1
+  fi
+done
+
+# Stash session-start ts for drift detection by harness-status
+date +%s >"$SESSION_DIR/.session-start"
+
+echo "$SESSION_ID"
