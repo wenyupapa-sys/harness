@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# harness-restore <old-id> — fork a new session from an old one.
+# Stdout: <new-session-id>
+# Exit:   0 success / 1 IO / 64 EX_NOINPUT old not found / 65 EX_DATAERR args
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: harness-restore <old-session-id>" >&2
+  exit 65
+fi
+
+OLD_ID="$1"
+SESSION_ROOT="${HARNESS_HOME:-$HOME/.harness}/sessions"
+OLD_DIR="$SESSION_ROOT/$OLD_ID"
+
+# 1. Validate old session exists with non-empty Constitution
+if [[ ! -d "$OLD_DIR" ]]; then
+  echo "harness-restore: old session not found at $OLD_DIR" >&2
+  exit 64
+fi
+
+OLD_POLICY="$OLD_DIR/policy.md"
+if [[ ! -s "$OLD_POLICY" ]]; then
+  echo "harness-restore: old session has no Constitution to restore (policy.md empty/missing)" >&2
+  exit 64
+fi
+
+# 2. Generate new id and dir
+NEW_ID="$$-$(date +%s)"
+NEW_DIR="$SESSION_ROOT/$NEW_ID"
+if ! mkdir -p "$NEW_DIR" 2>/dev/null; then
+  echo "harness-restore: cannot create $NEW_DIR" >&2
+  exit 1
+fi
+
+# 3. Copy policy.md with modified metadata
+NEW_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+if ! awk -v new_id="$NEW_ID" -v old_id="$OLD_ID" -v new_ts="$NEW_TS" '
+  BEGIN { in_header=1; printed_restored=0 }
+  /^# Session Constitution/ { print; next }
+  in_header && /^session-id:/ { print "session-id: " new_id; next }
+  in_header && /^created-at:/ {
+    if (!printed_restored) { print "restored-from: " old_id; printed_restored=1 }
+    print "created-at: " new_ts
+    next
+  }
+  in_header && /^## / { in_header=0; print; next }
+  { print }
+' "$OLD_POLICY" > "$NEW_DIR/policy.md"; then
+  echo "harness-restore: failed to write new policy.md" >&2
+  rm -rf "$NEW_DIR"
+  exit 1
+fi
+
+# 4. Touch empty new ledgers
+: >"$NEW_DIR/timeline.jsonl"
+: >"$NEW_DIR/verifications.md"
+
+# 5. Refresh old externalized.md if stale (older than newest old timeline entry)
+OLD_EXT="$OLD_DIR/externalized.md"
+OLD_TIMELINE="$OLD_DIR/timeline.jsonl"
+NEEDS_REFRESH=0
+
+if [[ -s "$OLD_TIMELINE" ]]; then
+  LAST_TIMELINE_TS=$(tail -1 "$OLD_TIMELINE" 2>/dev/null | sed -n 's/.*"ts":"\([^"]*\)".*/\1/p')
+  if [[ -n "$LAST_TIMELINE_TS" && -f "$OLD_EXT" && -s "$OLD_EXT" ]]; then
+    EXT_MTIME=$(stat -f '%m' "$OLD_EXT" 2>/dev/null || stat -c '%Y' "$OLD_EXT" 2>/dev/null || echo 0)
+    if command -v gdate >/dev/null 2>&1; then
+      TIMELINE_UNIX=$(gdate -d "$LAST_TIMELINE_TS" +%s 2>/dev/null || echo 0)
+    else
+      TIMELINE_UNIX=$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$LAST_TIMELINE_TS" +%s 2>/dev/null || echo 0)
+    fi
+    if [[ "$EXT_MTIME" -gt 0 && "$TIMELINE_UNIX" -gt 0 && "$TIMELINE_UNIX" -gt "$EXT_MTIME" ]]; then
+      NEEDS_REFRESH=1
+    fi
+  elif [[ ! -f "$OLD_EXT" || ! -s "$OLD_EXT" ]]; then
+    NEEDS_REFRESH=1
+  fi
+fi
+
+if [[ "$NEEDS_REFRESH" -eq 1 ]]; then
+  if ! HARNESS_SESSION_ID="$OLD_ID" "$(dirname "$0")/harness-compact-prep" >/dev/null 2>&1; then
+    echo "harness-restore: could not refresh old externalized.md, copying as-is" >&2
+  fi
+fi
+
+# 6. Copy externalized.md (or create empty if old has none)
+if [[ -f "$OLD_EXT" ]]; then
+  if ! cp "$OLD_EXT" "$NEW_DIR/externalized.md" 2>/dev/null; then
+    echo "harness-restore: failed to copy externalized.md" >&2
+    rm -rf "$NEW_DIR"
+    exit 1
+  fi
+else
+  : >"$NEW_DIR/externalized.md"
+fi
+
+# 7. Lock Constitution (write .session-start with current ts, per v1.0.1 fix)
+date +%s >"$NEW_DIR/.session-start"
+
+echo "$NEW_ID"
